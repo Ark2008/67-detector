@@ -1,18 +1,10 @@
-"""Тестовый клиент: проходит весь сценарий главного экрана без браузера и камеры.
-
-POST /players → POST /sessions → WebSocket /ws/sessions/{session_id} с кадрами,
-на которых руки «качаются» как в жесте 67 → POST /sessions/{id}/stop → GET /ratings.
-
-Запуск из backend/ при работающем сервере:
-    python scripts/ws_client.py --name Vasya
-    python scripts/ws_client.py --no-stop        # оборвать сокет без «Стоп»: сессию закроет таймаут
-    python scripts/ws_client.py --print-sample   # сообщения frame для Postman/websocat
-"""
+"""Проверка REST и WebSocket на синтетических кадрах."""
 
 import argparse
 import asyncio
 import json
 import math
+import sys
 import time
 import urllib.request
 from typing import Any
@@ -34,9 +26,12 @@ def call_api(base_url: str, method: str, path: str, body: dict[str, Any] | None 
         return json.load(response)
 
 
-def make_hand(handedness: str, wrist_x: float, wrist_y: float) -> dict[str, Any]:
+def make_hand(handedness: str, wrist_x: float, wrist_y: float, palm_pose: str) -> dict[str, Any]:
     """Рука MediaPipe: запястье (точка 0) и 5 пальцев по 4 точки, растопыренных вверх."""
     landmarks = [{"x": wrist_x, "y": wrist_y, "z": 0.0}]
+    world_landmarks = [{"x": 0.0, "y": 0.0, "z": 0.0}]
+    forward_y, forward_z = {"up": (0, 1), "front": (-1, 0), "down": (0, -1)}[palm_pose]
+    chirality = 1 if handedness == "Right" else -1
     for finger in range(5):
         for joint in range(1, 5):
             landmarks.append(
@@ -46,15 +41,27 @@ def make_hand(handedness: str, wrist_x: float, wrist_y: float) -> dict[str, Any]
                     "z": 0.0,
                 }
             )
+            across = -chirality * (finger - 2) * 0.02
+            world_landmarks.append(
+                {"x": across, "y": forward_y * joint * 0.03, "z": forward_z * joint * 0.03}
+            )
     assert len(landmarks) == LANDMARKS_PER_HAND
-    return {"handedness": handedness, "score": 0.98, "landmarks": landmarks}
+    return {
+        "handedness": handedness,
+        "score": 0.98,
+        "landmarks": landmarks,
+        "world_landmarks": world_landmarks,
+    }
 
 
-def make_message(timestamp_ms: int, left_y: float, right_y: float) -> dict[str, Any]:
+def make_message(timestamp_ms: int, left_y: float, right_y: float, palm_pose: str = "up") -> dict[str, Any]:
     return {
         "type": "frame",
         "timestamp_ms": timestamp_ms,
-        "hands": [make_hand("Left", 0.3, left_y), make_hand("Right", 0.7, right_y)],
+        "hands": [
+            make_hand("Right", 0.3, left_y, palm_pose),
+            make_hand("Left", 0.7, right_y, palm_pose),
+        ],
     }
 
 
@@ -66,42 +73,42 @@ async def send_frames(ws: ClientConnection, duration_s: float, fps: int, frequen
         await asyncio.sleep(1 / fps)
 
 
-async def print_events(ws: ClientConnection) -> None:
+async def count_gestures(ws: ClientConnection) -> int:
+    count = 0
     try:
         async for raw in ws:
             event = json.loads(raw)
-            print(f"<- {event['type']}: {event}")
+            if event["type"] == "gesture_detected":
+                count += 1
+            elif event["type"] == "error":
+                print(event.get("message") or event["code"], file=sys.stderr)
     except ConnectionClosed:
         pass
-    print(f"Сокет закрыт сервером или клиентом, код {ws.close_code}")
+    return count
 
 
 async def run(args: argparse.Namespace) -> None:
     player = call_api(args.url, "POST", "/players", {"name": args.name})
-    print(f"POST /players -> {player}")
     session = call_api(args.url, "POST", "/sessions", {"player_id": player["player_id"]})
-    print(f"POST /sessions -> {session}")
 
     ws_url = f"{args.url.replace('http', 'ws', 1)}/ws/sessions/{session['session_id']}"
-    print(f"Подключаюсь к {ws_url}, шлю кадры {args.duration} с...")
     async with connect(ws_url) as ws:
-        events = asyncio.create_task(print_events(ws))
+        events = asyncio.create_task(count_gestures(ws))
         await send_frames(ws, args.duration, args.fps, args.frequency)
         if args.no_stop:
-            print("Обрываю сокет без «Стоп»: сессия останется active до таймаута.")
+            await ws.close()
         else:
             stop_path = f"/sessions/{session['session_id']}/stop"
-            stopped = await asyncio.to_thread(call_api, args.url, "POST", stop_path)
-            print(f"POST {stop_path} -> {stopped}")
-            # Сервер сам пришлёт session_state и закроет сокет.
-            await asyncio.wait_for(events, timeout=5)
+            await asyncio.to_thread(call_api, args.url, "POST", stop_path)
+        count = await asyncio.wait_for(events, timeout=5)
 
-    ratings = call_api(args.url, "GET", "/ratings")
-    print("GET /ratings ->")
-    for place, row in enumerate(ratings["players"][:10], start=1):
-        print(
-            f"  {place}. {row['name']}: всего {row['total_score']}, лучшая сессия {row['best_session_score']}"
-        )
+    print(f"{player['name']}: жестов за сессию — {count}")
+    if not args.no_stop:
+        ratings = call_api(args.url, "GET", "/ratings")
+        for place, row in enumerate(ratings["players"], start=1):
+            if row["player_id"] == player["player_id"]:
+                print(f"Место в рейтинге — {place}, всего очков — {row['total_score']}")
+                break
 
 
 def print_sample() -> None:

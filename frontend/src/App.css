@@ -36,6 +36,24 @@ button:focus-visible, input:focus-visible { outline: 3px solid var(--pink); outl
 .page {width:min(100%,1240px);margin:auto;padding:29px clamp(16px,3vw,38px) 55px;}
 .game-layout {display:grid;grid-template-columns:minmax(0,2.5fr) minmax(235px,1fr);gap:22px;}
 .camera-panel {min-height:540px;position:relative;overflow:hidden;border:3px solid var(--lime);border-radius:22px;background:radial-gradient(ellipse at 55% 48%,#292934 0%,#202028 65%,#191920 100%);}
+.camera-preview {position:relative;transform:scaleX(-1);}
+.camera-preview video {display:block;width:100%;height:auto;}
+.camera-preview canvas {position:absolute;inset:0;width:100%;height:100%;pointer-events:none;}
+.game-camera {min-width:0;}
+.detection-debug-section {margin-top:12px;padding:14px 16px;border-radius:16px;background:var(--card);}
+.detection-debug-controls {display:flex;flex-wrap:wrap;gap:8px;}
+.detection-debug-controls button {color:var(--lime);background:#111118;border:1px solid #575765;border-radius:8px;padding:7px 12px;font:inherit;cursor:pointer;}
+.detection-debug-controls button:hover,.detection-debug-controls button:focus-visible {border-color:var(--lime);}
+.detection-debug dl {display:grid;grid-template-columns:minmax(120px,1fr) minmax(0,1.7fr);margin:12px 0 0;font-size:13px;}
+.detection-debug dt,.detection-debug dd {margin:0;padding:6px 4px;border-bottom:1px solid #41414c;overflow-wrap:anywhere;}
+.detection-debug dt,.detection-debug p {color:#b6b6c0;}
+.detection-debug p {margin:10px 0 0;font-size:12px;}
+.detection-debug code {color:var(--lime);}
+.detection-check {display:inline-flex;align-items:baseline;gap:7px;}
+.detection-check-mark {display:inline-grid;place-items:center;flex:0 0 1.15em;width:1.15em;height:1.15em;border-radius:50%;background:#4b4b59;color:#fff;font-weight:700;line-height:1;}
+.detection-check[data-state="pass"] .detection-check-mark {background:#b8f35e;color:#162000;}
+.detection-check[data-state="fail"] .detection-check-mark {background:#ff7386;color:#30070d;}
+.detection-check-group {display:flex;flex-wrap:wrap;gap:4px 12px;}
 .camera-label {position:absolute;z-index:2;top:17px;left:16px;background:#121219;border-radius:40px;padding:7px 12px;font-size:11px;}
 .live-dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--pink);margin-right:5px;}
 .camera-art {position:absolute;inset:0;display:flex;align-items:center;justify-content:space-evenly;}

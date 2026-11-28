@@ -90,6 +90,7 @@ async def receive_frames(
         # connection.closed — сокет уже закрыли «Стоп» или таймаут из другой задачи.
         if message["type"] == "websocket.disconnect" or connection.closed:
             return
+        game.last_debug = None
         try:
             event = await process_message(message.get("text"), game, cooldown_ms)
         except SessionNotActiveError:
@@ -102,6 +103,8 @@ async def receive_frames(
             event = ErrorEvent(code=ErrorCode.INTERNAL_ERROR, message="Не удалось обработать кадр")
         if event is not None:
             await connection.send(event)
+        if game.last_debug is not None:
+            await connection.send(game.last_debug)
 
 
 async def process_message(text: str | None, game: SessionGame, cooldown_ms: int) -> ServerEvent | None:
@@ -113,7 +116,7 @@ async def process_message(text: str | None, game: SessionGame, cooldown_ms: int)
         return ErrorEvent(code=ErrorCode.INVALID_PAYLOAD, message=describe_validation_error(exc))
 
     try:
-        gesture = await game.handle_frame(frame)
+        gesture = await game.handle_frame(frame, debug=frame.debug)
     except FrameOrderError as exc:
         return ErrorEvent(code=ErrorCode.INVALID_PAYLOAD, message=str(exc))
     if gesture is None:

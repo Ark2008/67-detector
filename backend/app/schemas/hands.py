@@ -13,12 +13,17 @@ class Handedness(StrEnum):
     RIGHT = "Right"
 
 
-class Landmark(BaseModel):
+class WorldLandmark(BaseModel):
+    x: FiniteFloat
+    y: FiniteFloat
+    z: FiniteFloat
+
+
+class Landmark(WorldLandmark):
     """Точка руки: x, y нормированы на размер кадра (0..1, y растёт вниз), z — относительная глубина."""
 
     x: FiniteFloat = Field(ge=0, le=1)
     y: FiniteFloat = Field(ge=0, le=1)
-    z: FiniteFloat
 
 
 class Hand(BaseModel):
@@ -26,6 +31,9 @@ class Hand(BaseModel):
     score: float = Field(ge=0, le=1)
     # Порядок точек как в MediaPipe: 0 — запястье, 1-4 — большой палец, ..., 17-20 — мизинец.
     landmarks: list[Landmark] = Field(min_length=LANDMARKS_PER_HAND, max_length=LANDMARKS_PER_HAND)
+    world_landmarks: list[WorldLandmark] | None = Field(
+        default=None, min_length=LANDMARKS_PER_HAND, max_length=LANDMARKS_PER_HAND
+    )
 
 
 class HandFrame(BaseModel):
