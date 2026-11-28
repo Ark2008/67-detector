@@ -51,8 +51,8 @@ FastAPI-приложение главного экрана: REST (игрок, с
 
 | Переменная | По умолчанию | Назначение |
 | --- | --- | --- |
-| `COOLDOWN_MS` | `1500` | Минимальный интервал между засчитанными жестами. |
-| `FRAME_WINDOW_SIZE` | `30` | Сколько последних кадров передаётся в CV. |
+| `COOLDOWN_MS` | `200` | Минимальный интервал между засчитанными жестами, в миллисекундах. |
+| `FRAME_WINDOW_SIZE` | `75` | Сколько последних кадров передаётся в CV. |
 | `ACTIVITY_TOUCH_INTERVAL_SECONDS` | `2` | Как часто кадры обновляют `last_activity_at` в БД. |
 | `SESSION_TIMEOUT_SECONDS` | `30` | Через сколько секунд без активности сессия получает статус `timeout`. |
 | `TIMEOUT_CHECK_INTERVAL_SECONDS` | `5` | Как часто фоновая задача ищет зависшие сессии. |
@@ -72,15 +72,15 @@ python scripts/ws_client.py --name Vasya
 POST /players -> {'player_id': '...', 'name': 'Vasya', 'created_at': '...'}
 POST /sessions -> {'session_id': '...', 'status': 'active', 'score': 0, 'started_at': '...'}
 <- session_ready: {'type': 'session_ready', 'session_id': '...', 'status': 'active', 'score': 0}
-<- gesture_detected: {'type': 'gesture_detected', 'score': 1, 'detected_at': '...', 'cooldown_ms': 1500}
-<- gesture_detected: {'type': 'gesture_detected', 'score': 2, 'detected_at': '...', 'cooldown_ms': 1500}
-<- gesture_detected: {'type': 'gesture_detected', 'score': 3, 'detected_at': '...', 'cooldown_ms': 1500}
+<- gesture_detected: {'type': 'gesture_detected', 'score': 1, 'detected_at': '...', 'cooldown_ms': 200}
+<- gesture_detected: {'type': 'gesture_detected', 'score': 2, 'detected_at': '...', 'cooldown_ms': 200}
+<- gesture_detected: {'type': 'gesture_detected', 'score': 3, 'detected_at': '...', 'cooldown_ms': 200}
 <- session_state: {'type': 'session_state', 'status': 'stopped', 'score': 3, 'ended_at': '...'}
 GET /ratings ->
   1. Vasya: всего 3, лучшая сессия 3
 ```
 
-Жесты засчитываются раз в 1,5 секунды — это работает cooldown.
+После каждого начисления сервер начинает собирать новое окно движения.
 
 - `--no-stop` — оборвать сокет без «Стоп»: через ~30 секунд сессия получит статус `timeout`.
 - `--print-sample` — напечатать последовательность сообщений `frame` с контрольным движением для Postman или websocat.

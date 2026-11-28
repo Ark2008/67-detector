@@ -1,4 +1,3 @@
-import math
 import uuid
 from typing import Any
 
@@ -109,9 +108,8 @@ def test_real_detector_recovers_after_an_out_of_order_frame(
         ws.send_json(to_message(make_frame(100)))
         assert ws.receive_json()["code"] == "invalid_payload"
 
-        for i in range(40):
-            offset = 0.15 * math.sin(2 * math.pi * 1.5 * i / 20)
-            ws.send_json(make_message(2000 + 50 * i, 0.5 + offset, 0.5 - offset))
+        for i, offset in enumerate([0.08] * 4 + [-0.08] * 4 + [0.08] * 2):
+            ws.send_json(make_message(2000 + 60 * i, 0.5 + offset, 0.5 - offset))
         ws.send_text("sync")
         event = ws.receive_json()
         assert (event["type"], event["score"]) == ("gesture_detected", 1)

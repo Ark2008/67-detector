@@ -23,8 +23,8 @@ def clock() -> FakeClock:
 
 @pytest.fixture
 def app_settings() -> Settings:
-    # Значения по умолчанию, без чтения .env; фоновая задача таймаутов в тестах молчит.
-    return Settings(_env_file=None, timeout_check_interval_seconds=3600)
+    # Existing WebSocket tests exercise the optional cooldown with a fake clock.
+    return Settings(_env_file=None, timeout_check_interval_seconds=3600, cooldown_ms=1500)
 
 
 @pytest.fixture

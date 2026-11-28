@@ -3,7 +3,7 @@
 import uuid
 from datetime import datetime
 from enum import StrEnum
-from typing import Literal, TypeAlias
+from typing import Any, Literal, TypeAlias
 
 from pydantic import BaseModel
 
@@ -15,6 +15,7 @@ from app.schemas.hands import HandFrame
 
 class FrameMessage(HandFrame):
     type: Literal["frame"]
+    debug: bool = False
 
 
 # Сервер → клиент
@@ -32,6 +33,12 @@ class GestureDetectedEvent(BaseModel):
     score: int
     detected_at: datetime
     cooldown_ms: int
+
+
+class GestureDebugEvent(BaseModel):
+    type: Literal["gesture_debug"] = "gesture_debug"
+    timestamp_ms: float
+    diagnostics: dict[str, Any]
 
 
 class SessionStateEvent(BaseModel):
@@ -53,4 +60,6 @@ class ErrorEvent(BaseModel):
     message: str
 
 
-ServerEvent: TypeAlias = SessionReadyEvent | GestureDetectedEvent | SessionStateEvent | ErrorEvent
+ServerEvent: TypeAlias = (
+    SessionReadyEvent | GestureDetectedEvent | GestureDebugEvent | SessionStateEvent | ErrorEvent
+)

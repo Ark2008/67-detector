@@ -7,6 +7,7 @@ from dataclasses import dataclass, field
 
 from app.repositories.game import GameRepository, GestureData
 from app.schemas.hands import HandFrame
+from app.schemas.messages import GestureDebugEvent
 from app.services.vision import GESTURE_SIX_SEVEN, DetectGesture, FrameDict
 
 Clock = Callable[[], float]
@@ -39,21 +40,22 @@ class SessionGame:
     _frames: deque[FrameDict] = field(init=False)
     _last_gesture_at: float | None = field(default=None, init=False)
     _last_touch_at: float = field(init=False)
+    last_debug: GestureDebugEvent | None = field(default=None, init=False)
 
     def __post_init__(self) -> None:
         self._frames = deque(maxlen=self.window_size)
         self._last_touch_at = self.clock()
 
-    async def handle_frame(self, frame: HandFrame) -> GestureData | None:
+    async def handle_frame(self, frame: HandFrame, *, debug: bool = False) -> GestureData | None:
         """Обработать кадр. Вернуть засчитанный жест или None.
 
         SessionNotActiveError — сессию успели завершить, пока соединение было открыто.
         """
         if self._frames and frame.timestamp_ms <= self._frames[-1]["timestamp_ms"]:
             raise FrameOrderError("timestamp_ms must increase within the frame window")
-        self._frames.append(frame.model_dump(mode="json", exclude={"type"}))
+        self._frames.append(frame.model_dump(mode="json", exclude={"type", "debug"}, exclude_none=True))
 
-        if not self._is_cooling_down() and await self._is_gesture():
+        if not self._is_cooling_down() and await self._is_gesture(frame.timestamp_ms, debug):
             gesture = await self.repository.register_gesture(self.session_id)
             if gesture is None:
                 raise SessionNotActiveError
@@ -70,9 +72,11 @@ class SessionGame:
             return False
         return (self.clock() - self._last_gesture_at) * 1000 < self.cooldown_ms
 
-    async def _is_gesture(self) -> bool:
+    async def _is_gesture(self, timestamp_ms: float, debug: bool) -> bool:
         # CV может нагружать CPU: считаем в отдельном потоке, чтобы не блокировать event loop.
         result = await asyncio.to_thread(self.detect_gesture, list(self._frames))
+        if debug and "diagnostics" in result:
+            self.last_debug = GestureDebugEvent(timestamp_ms=timestamp_ms, diagnostics=result["diagnostics"])
         return result["gesture"] == GESTURE_SIX_SEVEN
 
     async def _touch(self) -> None:

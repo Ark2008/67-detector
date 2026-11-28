@@ -34,9 +34,12 @@ def call_api(base_url: str, method: str, path: str, body: dict[str, Any] | None 
         return json.load(response)
 
 
-def make_hand(handedness: str, wrist_x: float, wrist_y: float) -> dict[str, Any]:
+def make_hand(handedness: str, wrist_x: float, wrist_y: float, palm_pose: str) -> dict[str, Any]:
     """Рука MediaPipe: запястье (точка 0) и 5 пальцев по 4 точки, растопыренных вверх."""
     landmarks = [{"x": wrist_x, "y": wrist_y, "z": 0.0}]
+    world_landmarks = [{"x": 0.0, "y": 0.0, "z": 0.0}]
+    forward_y, forward_z = {"up": (0, 1), "front": (-1, 0), "down": (0, -1)}[palm_pose]
+    chirality = 1 if handedness == "Right" else -1
     for finger in range(5):
         for joint in range(1, 5):
             landmarks.append(
@@ -46,15 +49,27 @@ def make_hand(handedness: str, wrist_x: float, wrist_y: float) -> dict[str, Any]
                     "z": 0.0,
                 }
             )
+            across = -chirality * (finger - 2) * 0.02
+            world_landmarks.append(
+                {"x": across, "y": forward_y * joint * 0.03, "z": forward_z * joint * 0.03}
+            )
     assert len(landmarks) == LANDMARKS_PER_HAND
-    return {"handedness": handedness, "score": 0.98, "landmarks": landmarks}
+    return {
+        "handedness": handedness,
+        "score": 0.98,
+        "landmarks": landmarks,
+        "world_landmarks": world_landmarks,
+    }
 
 
-def make_message(timestamp_ms: int, left_y: float, right_y: float) -> dict[str, Any]:
+def make_message(timestamp_ms: int, left_y: float, right_y: float, palm_pose: str = "up") -> dict[str, Any]:
     return {
         "type": "frame",
         "timestamp_ms": timestamp_ms,
-        "hands": [make_hand("Left", 0.3, left_y), make_hand("Right", 0.7, right_y)],
+        "hands": [
+            make_hand("Right", 0.3, left_y, palm_pose),
+            make_hand("Left", 0.7, right_y, palm_pose),
+        ],
     }
 
 

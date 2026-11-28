@@ -29,7 +29,7 @@ export function startSession(playerId: string) { return request<GameSession>('/s
 export function stopSession(sessionId: string) { return request<GameSession>(`/sessions/${encodeURIComponent(sessionId)}/stop`, { method: 'POST' }) }
 export function getRatings() { return request<RatingsResponse>('/ratings') }
 export function getSessionSocketUrl(sessionId: string) {
-  const url = new URL(API_URL)
+  const url = new URL(API_URL, window.location.origin)
   url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:'
   url.pathname = `/ws/sessions/${encodeURIComponent(sessionId)}`
   return url.toString()
