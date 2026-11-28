@@ -23,7 +23,6 @@ def clock() -> FakeClock:
 
 @pytest.fixture
 def app_settings() -> Settings:
-    # Existing WebSocket tests exercise the optional cooldown with a fake clock.
     return Settings(_env_file=None, timeout_check_interval_seconds=3600, cooldown_ms=1500)
 
 

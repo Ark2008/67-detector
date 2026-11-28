@@ -393,29 +393,35 @@ class Gesture67Detector:
             return DetectionResult(False, "not_opposite_motion", relative_motion=relative_motion,
                                    correlation=corr, **details)
 
+        detected, reason, switches = self._classify_phases(samples, difference, visible_side)
+        return DetectionResult(detected, reason, switches, relative_motion, corr, **details)
+
+    def _classify_phases(
+        self, samples: list[_Frame], difference: list[float], visible_side: int | None
+    ) -> tuple[bool, str, int]:
         baseline = sum(difference) / len(difference)
-        positions = [(frame.time_s, r - l - baseline) for frame, l, r in zip(samples, left, right)]
-        phase_args = (self.config.phase_threshold, self.config.phase_min_frames,
+        positions = [(frame.time_s, diff - baseline) for frame, diff in zip(samples, difference)]
+        phase_args = (
+            self.config.phase_threshold, self.config.phase_min_frames,
             self.config.min_switch_interval_s, self.config.max_switch_interval_s,
         )
         switches = _count_switches(positions, *phase_args)
-        if visible_side is not None:
-            if switches == self.config.min_switches - 1:
-                observed = left if visible_side == 0 else right
-                center = sum(observed) / len(observed)
-                # A paired height difference moves roughly twice as far as either hand.
-                direction = -2 if visible_side == 0 else 2
-                positions.extend((t, direction * (y - center)) for t, y in self._partial_motion)
-                switches = _count_switches(positions, *phase_args)
-                if switches >= self.config.min_switches:
-                    return DetectionResult(True, "gesture_67_partial", switches, relative_motion, corr, **details)
-            return DetectionResult(False, "temporary_hand_loss", switches, relative_motion, corr, **details)
-        if switches < self.config.min_switches:
-            return DetectionResult(False, "waiting_for_alternations", switches,
-                                   relative_motion, corr, **details)
+        if visible_side is None:
+            if switches >= self.config.min_switches:
+                return True, "gesture_67", switches
+            return False, "waiting_for_alternations", switches
+        if switches != self.config.min_switches - 1:
+            return False, "temporary_hand_loss", switches
 
-        return DetectionResult(True, "gesture_67", switches, relative_motion, corr,
-                               **details)
+        observed = [frame.left_y if visible_side == 0 else frame.right_y for frame in samples]
+        center = sum(observed) / len(observed)
+        # In opposite motion, the paired height difference moves twice as far as a single hand.
+        direction = -2 if visible_side == 0 else 2
+        positions.extend((t, direction * (y - center)) for t, y in self._partial_motion)
+        switches = _count_switches(positions, *phase_args)
+        if switches >= self.config.min_switches:
+            return True, "gesture_67_partial", switches
+        return False, "temporary_hand_loss", switches
 
     def _try_partial_finish(self, hands, timestamp_s, world_hands, handedness) -> DetectionResult | None:
         if (not self.config.allow_partial_finish or self.config.palm_check != "up"

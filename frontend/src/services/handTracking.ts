@@ -52,7 +52,6 @@ export async function createHandLandmarker(): Promise<HandLandmarkerLike> {
   try {
     return await HandLandmarker.createFromOptions(vision, { ...options, baseOptions: { ...options.baseOptions, delegate: 'GPU' } })
   } catch {
-    // CPU fallback for devices/browsers without a compatible GPU delegate.
     return HandLandmarker.createFromOptions(vision, options)
   }
 }
