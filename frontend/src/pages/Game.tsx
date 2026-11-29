@@ -53,6 +53,58 @@ export default function Game({ player }: { player: Player }) {
     setDebugPaused(!debugPaused)
   }
 
+  const [soundEnabled, setSoundEnabled] = useState(() => {
+    try { return localStorage.getItem('six-seven-sound') !== 'off' }
+    catch { return true }
+  })
+  const soundEnabledRef = useRef(soundEnabled)
+  const [flash, setFlash] = useState(false)
+  const flashTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const musicRef = useRef<HTMLAudioElement | null>(null)
+
+  function getMusic() {
+    if (!musicRef.current) {
+      const music = new Audio('/audio/gazan-67.mp3')
+      music.loop = true
+      music.volume = 0.45
+      music.preload = 'auto'
+      musicRef.current = music
+    }
+    return musicRef.current
+  }
+
+  function stopMusic() {
+    const music = musicRef.current
+    if (music) {
+      music.pause()
+      music.currentTime = 0
+    }
+  }
+
+  function gestureEffect() {
+    setFlash(true)
+    if (flashTimer.current) clearTimeout(flashTimer.current)
+    flashTimer.current = setTimeout(() => setFlash(false), 850)
+    // Песня звучит во время сессии; на жест появляется визуальный эффект.
+  }
+
+  function toggleSound() {
+    setSoundEnabled(previous => {
+      const next = !previous
+      soundEnabledRef.current = next
+      try { localStorage.setItem('six-seven-sound', next ? 'on' : 'off') }
+      catch { /* настройка действует до обновления */ }
+      if (!next) {
+        getMusic().pause()
+      } else if (sessionRef.current) {
+        void getMusic().play().catch(() => {
+          setError('Браузер заблокировал музыку. Попробуй выключить и включить звук ещё раз.')
+        })
+      }
+      return next
+    })
+  }
+
   function stopFrameLoop() {
     cancelFrameRef.current?.()
     cancelFrameRef.current = null
@@ -89,6 +141,9 @@ export default function Game({ player }: { player: Player }) {
     return () => {
       stopSocket()
       stopCamera()
+      if (flashTimer.current) clearTimeout(flashTimer.current)
+      stopMusic()
+      musicRef.current = null
     }
   }, [])
 
@@ -182,6 +237,13 @@ export default function Game({ player }: { player: Player }) {
     lastDebugAtRef.current = -Infinity
 
     try {
+      // Запуск по нажатию кнопки помогает браузеру разрешить воспроизведение.
+      if (soundEnabledRef.current) {
+        void getMusic().play().catch(() => {
+          setError('Не удалось воспроизвести музыку. Проверь файл public/audio/gazan-67.mp3.')
+        })
+      }
+
       const stream = await navigator.mediaDevices.getUserMedia({
         video: { frameRate: { ideal: TRACKING_FPS, max: TRACKING_FPS } },
         audio: false,
@@ -227,11 +289,16 @@ export default function Game({ player }: { player: Player }) {
             setScore(message.score)
           }
 
+          if (message.type === 'gesture_detected') {
+            gestureEffect()
+          }
+
           if (message.type === 'session_state' && message.status !== 'active') {
             setSession(null)
             sessionRef.current = null
             setSocketStatus('Сессия завершена')
             stopCamera()
+            stopMusic()
           }
 
           if (message.type === 'error') {
@@ -251,6 +318,7 @@ export default function Game({ player }: { player: Player }) {
     } catch (err) {
       stopCamera()
       stopSocket()
+      stopMusic()
       setError(err instanceof Error ? err.message : 'Не удалось начать сессию')
     } finally {
       setBusy(false)
@@ -277,6 +345,7 @@ export default function Game({ player }: { player: Player }) {
 
       stopSocket()
       stopCamera()
+      stopMusic()
 
       navigate('/rating')
     } catch (err) {
@@ -290,6 +359,7 @@ export default function Game({ player }: { player: Player }) {
     <main className="page game-page">
       <div className="game-layout">
         <div className="game-camera">
+          <div className="camera-effect-wrap" style={{ position: 'relative' }}>
           <div className="camera-panel">
             <span className="camera-label">
               <span className="live-dot" /> Камера · MediaPipe
@@ -303,6 +373,12 @@ export default function Game({ player }: { player: Player }) {
             <span className="camera-caption">
               Координаты рук передаются на сервер через WebSocket.
             </span>
+          </div>
+          {flash && (
+            <div className="gesture-flash" role="status" aria-live="polite">
+              67! <small>+1</small>
+            </div>
+          )}
           </div>
           {DEBUG_AVAILABLE && (
             <section className="detection-debug-section">
@@ -342,8 +418,18 @@ export default function Game({ player }: { player: Player }) {
           <section className="stat-card sound-card">
             <div>
               <b>Звук и музыка</b>
-              <small>Будут добавлены отдельно</small>
+              <small>GAZAN — 67 (Six Seven)</small>
             </div>
+            <button
+              type="button"
+              className={`toggle ${soundEnabled ? 'toggle--on' : ''}`}
+              role="switch"
+              aria-checked={soundEnabled}
+              aria-label="Музыка в игре"
+              onClick={toggleSound}
+            >
+              <span />
+            </button>
           </section>
 
           <div className="side-buttons">
