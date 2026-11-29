@@ -369,10 +369,6 @@ export default function Game({ player }: { player: Player }) {
               <video ref={videoRef} autoPlay muted playsInline />
               <canvas ref={overlayRef} aria-hidden="true" />
             </div>
-
-            <span className="camera-caption">
-              Координаты рук передаются на сервер через WebSocket.
-            </span>
           </div>
           {flash && (
             <div className="gesture-flash" role="status" aria-live="polite">
