@@ -315,3 +315,24 @@ async def test_session_finished_elsewhere_closes_socket_on_next_frame(
         assert event["type"] == "session_state"
         assert event["status"] == "stopped"
         assert_closed(ws, status.WS_1000_NORMAL_CLOSURE)
+
+
+def test_player_deletion_stops_session_and_closes_socket(
+    client: TestClient, repository: InMemoryGameRepository, player: PlayerData, session: SessionData
+) -> None:
+    with client.websocket_connect(url(session.id)) as ws:
+        ws.receive_json()  # session_ready
+        for message in swing_messages(3):
+            ws.send_json(message)
+        ws.receive_json()  # gesture_detected
+
+        assert client.delete(f"/players/{player.id}").status_code == 204
+
+        event = ws.receive_json()
+        assert_closed(ws, status.WS_1000_NORMAL_CLOSURE)
+
+    assert event["type"] == "session_state"
+    assert event["status"] == "stopped"
+    assert event["score"] == 1
+    assert event["ended_at"] is not None
+    assert session.id not in repository.sessions

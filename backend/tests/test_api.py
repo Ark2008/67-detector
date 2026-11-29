@@ -121,3 +121,79 @@ def test_frontend_origin_is_allowed(client: TestClient) -> None:
     response = client.get("/ratings", headers={"Origin": "http://localhost:5173"})
 
     assert response.headers["access-control-allow-origin"] == "http://localhost:5173"
+
+
+def test_player_is_renamed(
+    client: TestClient, repository: InMemoryGameRepository, player: PlayerData
+) -> None:
+    response = client.patch(f"/players/{player.id}", json={"name": "  Пётр "})
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["player_id"] == str(player.id)
+    assert body["name"] == "Пётр"
+    assert repository.players[player.id].name == "Пётр"
+
+
+def test_player_can_change_case_of_own_name(client: TestClient, player: PlayerData) -> None:
+    response = client.patch(f"/players/{player.id}", json={"name": "петя"})
+
+    assert response.status_code == 200
+    assert response.json()["name"] == "петя"
+
+
+def test_rename_to_name_of_another_player_is_rejected(
+    client: TestClient, repository: InMemoryGameRepository, player: PlayerData
+) -> None:
+    repository.add_player("Вася")
+
+    response = client.patch(f"/players/{player.id}", json={"name": "ВАСЯ"})
+
+    assert response.status_code == 409
+    assert response.json() == {"detail": "name_taken"}
+    assert repository.players[player.id].name == "Петя"
+
+
+def test_rename_unknown_player(client: TestClient) -> None:
+    response = client.patch(f"/players/{uuid.uuid4()}", json={"name": "Пётр"})
+
+    assert response.status_code == 404
+    assert response.json() == {"detail": "player_not_found"}
+
+
+@pytest.mark.parametrize("name", ["", "   ", "x" * 51])
+def test_rename_with_invalid_name_is_rejected(client: TestClient, player: PlayerData, name: str) -> None:
+    assert client.patch(f"/players/{player.id}", json={"name": name}).status_code == 422
+
+
+def test_rename_with_invalid_player_id_is_rejected(client: TestClient) -> None:
+    assert client.patch("/players/not-a-uuid", json={"name": "Пётр"}).status_code == 422
+
+
+def test_player_is_deleted_with_sessions(
+    client: TestClient, repository: InMemoryGameRepository, player: PlayerData
+) -> None:
+    finished = repository.add_session(player.id, score=3, status=SessionStatus.STOPPED)
+    other = repository.add_player("Вася")
+    other_session = repository.add_session(other.id)
+
+    response = client.delete(f"/players/{player.id}")
+
+    assert response.status_code == 204
+    assert response.content == b""
+    assert player.id not in repository.players
+    assert finished.id not in repository.sessions
+    assert other_session.id in repository.sessions
+
+
+def test_delete_unknown_player(client: TestClient, player: PlayerData) -> None:
+    assert client.delete(f"/players/{player.id}").status_code == 204
+
+    response = client.delete(f"/players/{player.id}")
+
+    assert response.status_code == 404
+    assert response.json() == {"detail": "player_not_found"}
+
+
+def test_delete_with_invalid_player_id_is_rejected(client: TestClient) -> None:
+    assert client.delete("/players/not-a-uuid").status_code == 422

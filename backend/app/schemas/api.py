@@ -17,6 +17,10 @@ class PlayerCreateRequest(BaseModel):
     name: PlayerName
 
 
+class PlayerUpdateRequest(BaseModel):
+    name: PlayerName
+
+
 class PlayerResponse(BaseModel):
     player_id: uuid.UUID
     name: str

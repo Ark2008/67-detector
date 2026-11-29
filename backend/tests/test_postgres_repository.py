@@ -14,7 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_asyn
 
 from app.config import settings
 from app.models import GameSession, GestureEvent, Player, SessionStatus
-from app.repositories.game import PlayerData, PostgresGameRepository, SessionData
+from app.repositories.game import NameTakenError, PlayerData, PostgresGameRepository, SessionData
 
 SessionFactory = async_sessionmaker[AsyncSession]
 
@@ -242,3 +242,67 @@ async def test_deleting_player_removes_sessions_and_events(
             select(func.count()).select_from(GestureEvent).where(GestureEvent.session_id == session.id)
         )
         assert events == 0
+
+
+async def test_player_is_renamed(repository: PostgresGameRepository, make_player: callable) -> None:
+    player = await make_player()
+    new_name = f"pytest-renamed-{uuid.uuid4().hex[:12]}"
+
+    renamed = await repository.rename_player(player.id, new_name)
+
+    assert renamed == PlayerData(id=player.id, name=new_name, created_at=player.created_at)
+
+
+async def test_player_can_change_case_of_own_name(
+    repository: PostgresGameRepository, make_player: callable
+) -> None:
+    player = await make_player()
+
+    renamed = await repository.rename_player(player.id, player.name.upper())
+
+    assert renamed.name == player.name.upper()
+
+
+async def test_rename_to_taken_name_is_rejected(
+    repository: PostgresGameRepository, make_player: callable
+) -> None:
+    player = await make_player()
+    other = await make_player()
+
+    with pytest.raises(NameTakenError):
+        await repository.rename_player(player.id, other.name.upper())
+
+    same, created = await repository.get_or_create_player(player.name)
+    assert not created
+    assert same == player
+
+
+async def test_rename_unknown_player(repository: PostgresGameRepository) -> None:
+    assert await repository.rename_player(uuid.uuid4(), f"pytest-{uuid.uuid4().hex[:12]}") is None
+
+
+async def test_delete_player_stops_active_sessions_and_cascades(
+    repository: PostgresGameRepository, session_factory: SessionFactory, make_player: callable
+) -> None:
+    player = await make_player()
+    finished = await finished_session(repository, player, score=2)
+    active = await repository.create_session(player.id)
+    await repository.register_gesture(active.id)
+
+    stopped = await repository.delete_player(player.id)
+
+    assert [(s.id, s.status, s.score) for s in stopped] == [(active.id, SessionStatus.STOPPED, 1)]
+    assert stopped[0].ended_at is not None
+    assert await repository.get_session(finished.id) is None
+    assert await repository.get_session(active.id) is None
+    async with session_factory() as db:
+        events = await db.scalar(
+            select(func.count())
+            .select_from(GestureEvent)
+            .where(GestureEvent.session_id.in_([finished.id, active.id]))
+        )
+        assert events == 0
+
+
+async def test_delete_unknown_player(repository: PostgresGameRepository) -> None:
+    assert await repository.delete_player(uuid.uuid4()) is None
