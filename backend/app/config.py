@@ -17,8 +17,8 @@ class Settings(BaseSettings):
     postgres_user: str = "six_seven"
     postgres_password: str = "local_dev_password"
 
-    cooldown_ms: int = Field(default=1500, ge=0)
-    frame_window_size: int = Field(default=30, ge=1)
+    cooldown_ms: int = Field(default=200, ge=0)
+    frame_window_size: int = Field(default=75, ge=1)
     # last_activity_at пишется в БД не на каждый кадр, а не чаще этого интервала.
     activity_touch_interval_seconds: float = Field(default=2.0, ge=0)
 

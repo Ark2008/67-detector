@@ -3,7 +3,7 @@ from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 
 from app.models import SessionStatus
-from app.repositories.game import GestureData, PlayerData, RatingRow, SessionData
+from app.repositories.game import GestureData, NameTakenError, PlayerData, RatingRow, SessionData
 
 
 class InMemoryGameRepository:
@@ -22,6 +22,31 @@ class InMemoryGameRepository:
         player = PlayerData(id=uuid.uuid4(), name=name, created_at=_now())
         self.players[player.id] = player
         return player, True
+
+    async def rename_player(self, player_id: uuid.UUID, name: str) -> PlayerData | None:
+        player = self.players.get(player_id)
+        if player is None:
+            return None
+        if any(
+            other.id != player_id and other.name.lower() == name.lower() for other in self.players.values()
+        ):
+            raise NameTakenError
+        player = replace(player, name=name)
+        self.players[player_id] = player
+        return player
+
+    async def delete_player(self, player_id: uuid.UUID) -> list[SessionData] | None:
+        if self.players.pop(player_id, None) is None:
+            return None
+        stopped = [
+            replace(session, status=SessionStatus.STOPPED, ended_at=_now())
+            for session in self.sessions.values()
+            if session.player_id == player_id and session.is_active
+        ]
+        removed = {sid for sid, session in self.sessions.items() if session.player_id == player_id}
+        self.sessions = {sid: s for sid, s in self.sessions.items() if sid not in removed}
+        self.gesture_events = [event for event in self.gesture_events if event[0] not in removed]
+        return stopped
 
     async def create_session(self, player_id: uuid.UUID) -> SessionData | None:
         if player_id not in self.players:

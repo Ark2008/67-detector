@@ -1,4 +1,3 @@
-import math
 import uuid
 from typing import Any
 
@@ -109,9 +108,8 @@ def test_real_detector_recovers_after_an_out_of_order_frame(
         ws.send_json(to_message(make_frame(100)))
         assert ws.receive_json()["code"] == "invalid_payload"
 
-        for i in range(40):
-            offset = 0.15 * math.sin(2 * math.pi * 1.5 * i / 20)
-            ws.send_json(make_message(2000 + 50 * i, 0.5 + offset, 0.5 - offset))
+        for i, offset in enumerate([0.08] * 4 + [-0.08] * 4 + [0.08] * 2):
+            ws.send_json(make_message(2000 + 60 * i, 0.5 + offset, 0.5 - offset))
         ws.send_text("sync")
         event = ws.receive_json()
         assert (event["type"], event["score"]) == ("gesture_detected", 1)
@@ -317,3 +315,24 @@ async def test_session_finished_elsewhere_closes_socket_on_next_frame(
         assert event["type"] == "session_state"
         assert event["status"] == "stopped"
         assert_closed(ws, status.WS_1000_NORMAL_CLOSURE)
+
+
+def test_player_deletion_stops_session_and_closes_socket(
+    client: TestClient, repository: InMemoryGameRepository, player: PlayerData, session: SessionData
+) -> None:
+    with client.websocket_connect(url(session.id)) as ws:
+        ws.receive_json()  # session_ready
+        for message in swing_messages(3):
+            ws.send_json(message)
+        ws.receive_json()  # gesture_detected
+
+        assert client.delete(f"/players/{player.id}").status_code == 204
+
+        event = ws.receive_json()
+        assert_closed(ws, status.WS_1000_NORMAL_CLOSURE)
+
+    assert event["type"] == "session_state"
+    assert event["status"] == "stopped"
+    assert event["score"] == 1
+    assert event["ended_at"] is not None
+    assert session.id not in repository.sessions

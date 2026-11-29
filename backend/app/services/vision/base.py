@@ -5,7 +5,7 @@
 """
 
 from collections.abc import Callable
-from typing import Literal, TypeAlias, TypedDict
+from typing import Any, Literal, NotRequired, TypeAlias, TypedDict
 
 GESTURE_SIX_SEVEN = "six_seven"
 GESTURE_NONE = "none"
@@ -21,6 +21,7 @@ class HandDict(TypedDict):
     handedness: Literal["Left", "Right"]
     score: float
     landmarks: list[LandmarkDict]  # 21 точка, порядок MediaPipe
+    world_landmarks: NotRequired[list[LandmarkDict]]
 
 
 class FrameDict(TypedDict):
@@ -30,6 +31,7 @@ class FrameDict(TypedDict):
 
 class GestureResult(TypedDict):
     gesture: Literal["six_seven", "none"]
+    diagnostics: NotRequired[dict[str, Any]]
 
 
 # detect_gesture(frames) -> {"gesture": "six_seven" | "none"}

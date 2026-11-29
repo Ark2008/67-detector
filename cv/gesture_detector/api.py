@@ -3,7 +3,7 @@
 from collections.abc import Mapping
 from math import isfinite
 
-from .detector import DetectorConfig, Gesture67Detector
+from .detector import DetectionResult, DetectorConfig, Gesture67Detector
 
 
 def _number(value, name):
@@ -24,12 +24,12 @@ def _points(points, *, world=False):
                 raise ValueError("normalized x and y must be in [0, 1]")
 
 
-def detect_gesture(frames, *, config: DetectorConfig | None = None) -> dict[str, str]:
+def analyze_gesture(frames, *, config: DetectorConfig | None = None) -> DetectionResult:
     """Classify the latest frame using only the supplied window."""
     if not isinstance(frames, (list, tuple)):
         raise ValueError("frames must be a list or tuple")
     detector = Gesture67Detector(config)
-    detected = False
+    result = DetectionResult(False, "no_frames")
     for frame in frames:
         if not isinstance(frame, Mapping):
             raise ValueError("each frame must be an object")
@@ -38,27 +38,33 @@ def detect_gesture(frames, *, config: DetectorConfig | None = None) -> dict[str,
         if not isinstance(hands, (list, tuple)) or len(hands) > 2:
             raise ValueError("hands must contain 0, 1 or 2 hands")
         landmarks, worlds, labels = [], [], []
-        reliable = True
+        seen_labels = set()
         for hand in hands:
             if not isinstance(hand, Mapping):
                 raise ValueError("each hand must be an object")
             label = hand.get("handedness")
-            if label not in ("Left", "Right") or label in labels:
+            if label not in ("Left", "Right") or label in seen_labels:
                 raise ValueError("handedness must be unique Left/Right labels")
-            labels.append(label)
+            seen_labels.add(label)
             score = _number(hand.get("score"), "score")
             if not 0 <= score <= 1:
                 raise ValueError("score must be in [0, 1]")
-            reliable = reliable and score >= 0.5
             _points(hand.get("landmarks"))
-            landmarks.append(hand["landmarks"])
             if hand.get("world_landmarks") is not None:
                 _points(hand["world_landmarks"], world=True)
-                worlds.append(hand["world_landmarks"])
+            if score >= 0.5:
+                labels.append(label)
+                landmarks.append(hand["landmarks"])
+                if hand.get("world_landmarks") is not None:
+                    worlds.append(hand["world_landmarks"])
         result = detector.update(
-            landmarks if reliable else [], timestamp,
-            world_hands=worlds if len(worlds) == len(hands) else None,
+            landmarks, timestamp,
+            world_hands=worlds if len(worlds) == len(landmarks) else None,
             handedness=labels,
         )
-        detected = result.detected
-    return {"gesture": "six_seven" if detected else "none"}
+    return result
+
+
+def detect_gesture(frames, *, config: DetectorConfig | None = None) -> dict[str, str]:
+    result = analyze_gesture(frames, config=config)
+    return {"gesture": "six_seven" if result.detected else "none"}
