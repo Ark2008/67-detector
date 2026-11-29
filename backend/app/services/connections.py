@@ -63,6 +63,10 @@ class ConnectionRegistry:
         if connection is not None:
             await connection.close(session_state_event(session))
 
+    async def close_sessions(self, sessions: list[SessionData]) -> None:
+        for session in sessions:
+            await self.close_session(session)
+
 
 def session_state_event(session: SessionData) -> SessionStateEvent:
     return SessionStateEvent(status=session.status, score=session.score, ended_at=session.ended_at)

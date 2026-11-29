@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Protocol
 
-from sqlalchemy import and_, func, select, update
+from sqlalchemy import and_, delete, func, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
@@ -13,6 +13,10 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from app.models import GameSession, GestureEvent, Player, SessionStatus
 
 FINISHED_STATUSES = (SessionStatus.STOPPED.value, SessionStatus.TIMEOUT.value)
+
+
+class NameTakenError(Exception):
+    """Имя (без учёта регистра) уже занято другим игроком."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -56,6 +60,17 @@ class RatingRow:
 class GameRepository(Protocol):
     async def get_or_create_player(self, name: str) -> tuple[PlayerData, bool]:
         """Найти игрока по имени без учёта регистра или создать. Второй элемент — создан ли новый."""
+        ...
+
+    async def rename_player(self, player_id: uuid.UUID, name: str) -> PlayerData | None:
+        """Сменить имя игрока. None — игрока нет. NameTakenError — имя занято другим игроком."""
+        ...
+
+    async def delete_player(self, player_id: uuid.UUID) -> list[SessionData] | None:
+        """Завершить (stopped) активные сессии игрока и удалить его вместе со всеми сессиями.
+
+        Вернуть завершённые сессии, чтобы закрыть их сокеты. None — игрока нет.
+        """
         ...
 
     async def create_session(self, player_id: uuid.UUID) -> SessionData | None:
@@ -104,6 +119,31 @@ class PostgresGameRepository:
             if player is None:
                 player = (await db.execute(select_stmt)).scalar_one()
             return _player_data(player), created
+
+    async def rename_player(self, player_id: uuid.UUID, name: str) -> PlayerData | None:
+        # Своё же имя в другом регистре не конфликтует: уникальный индекс не сравнивает строку с собой.
+        stmt = update(Player).where(Player.id == player_id).values(name=name).returning(Player)
+        try:
+            async with self._session_factory.begin() as db:
+                player = (await db.execute(stmt)).scalar_one_or_none()
+                return None if player is None else _player_data(player)
+        except IntegrityError as exc:  # уникальный индекс lower(name)
+            raise NameTakenError from exc
+
+    async def delete_player(self, player_id: uuid.UUID) -> list[SessionData] | None:
+        stop_stmt = (
+            update(GameSession)
+            .where(GameSession.player_id == player_id, GameSession.status == SessionStatus.ACTIVE.value)
+            .values(status=SessionStatus.STOPPED.value, ended_at=func.now())
+            .returning(GameSession)
+        )
+        delete_stmt = delete(Player).where(Player.id == player_id).returning(Player.id)
+        async with self._session_factory.begin() as db:
+            stopped = [_session_data(session) for session in (await db.execute(stop_stmt)).scalars()]
+            # Сессии и жесты удаляются каскадом (ON DELETE CASCADE).
+            if (await db.execute(delete_stmt)).scalar_one_or_none() is None:
+                return None
+            return stopped
 
     async def create_session(self, player_id: uuid.UUID) -> SessionData | None:
         stmt = insert(GameSession).values(player_id=player_id).returning(GameSession)
